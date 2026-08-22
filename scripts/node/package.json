@@ -1,0 +1,11 @@
+{
+  "name": "counsel-node-runtime",
+  "private": true,
+  "type": "module",
+  "description": "Cross-platform Node entry point for Counsel Engineering OS (programme MAC). Deliberately dependency-free: there is nothing to install before this runs. No 'version' field on purpose - the single source of runtime version truth is the root VERSION file, and a second version string here would be one more thing that can skew (see the 0.1.6 VERSION/plugin.json defect).",
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

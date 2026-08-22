@@ -1,0 +1,103 @@
+# Counsel Engineering OS -- CI (MAC-11).
+# Provenance: ORIGINAL (Apache-2.0).
+#
+# WHY THIS EXISTS. Before it, this repository had NO CI on any platform: every claim of green was
+# a claim about one developer's Windows machine at one moment. Programme MAC replaced a Windows-only
+# PowerShell installer with a Node one precisely so both platforms stop diverging silently -- and
+# two implementations that nothing compares WILL diverge. This workflow is the thing that notices.
+#
+# The macOS job is the load-bearing one. It is the first automated evidence that a Mac user can
+# install, be diagnosed truthfully, checkpoint, restore, repair and uninstall. Until it ran, every
+# statement about macOS in this repository was inferred from reading the code.
+#
+# Adding a suite means adding a step here. A suite nobody runs gates nothing.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  # Cross-platform: the Node implementation must behave the same everywhere.
+  node:
+    name: node (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      # fetch-depth: 0 is REQUIRED, not tidiness. The release suite's M8 guard asserts that VERSION
+      # has a matching canonical tag; a shallow, --no-tags checkout has no tags at all, so the guard
+      # reports a missing tag that exists. The first CI run failed exactly this way.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22   # no engines pin beyond >=18; 22 is the tested floor here
+
+      # No install step and no dependencies, by design -- if this ever needs `npm ci`, the
+      # zero-dependency property of the runtime has been lost and MAC-1 has regressed.
+      - name: version (proves the entry point resolves from a fresh clone)
+        run: node scripts/node/counsel.mjs --version
+
+      - name: core primitives (hashing, atomic write, paths, manifest)
+        run: node tests/node/run-core-tests.mjs
+
+      - name: end-to-end lifecycle (plan, apply, doctor, checkpoint, restore, repair, uninstall)
+        run: node tests/node/run-e2e-tests.mjs
+
+      # Skips on non-Windows, counted and printed -- a skip is not a pass.
+      - name: implementation parity (Node vs PowerShell)
+        run: node tests/node/run-parity-tests.mjs
+
+  # Windows only: the shipped PowerShell suites, run twice -- once against each implementation.
+  powershell:
+    name: powershell suites (windows)
+    runs-on: windows-latest
+    steps:
+      # fetch-depth: 0 is REQUIRED, not tidiness. The release suite's M8 guard asserts that VERSION
+      # has a matching canonical tag; a shallow, --no-tags checkout has no tags at all, so the guard
+      # reports a missing tag that exists. The first CI run failed exactly this way.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: all five suites, PowerShell implementations (the shipped path)
+        shell: pwsh
+        run: |
+          ./tests/run-all.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The same assertions, driven against the Node port. This is what makes the port's parity
+      # claim a result rather than an argument.
+      - name: install suite against the Node plan/apply
+        shell: pwsh
+        run: |
+          ./tests/install/run-install-tests.ps1 -Impl node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: lifecycle suite fully against Node (plan, apply, repair, uninstall, doctor)
+        shell: pwsh
+        run: |
+          ./tests/install/run-lifecycle-tests.ps1 -Impl node -DoctorImpl node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: credential suite against the Node engine
+        shell: pwsh
+        run: |
+          ./tests/doctor/run-credential-tests.ps1 -DoctorImpl node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: continuity suite against the Node session scripts
+        shell: pwsh
+        run: |
+          ./tests/continuity/run-tests.ps1 -Impl node
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
